@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gaadi Sathi · vehicle compliance intake</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --ink: #14181f;
+    --muted: #5c6672;
+    --line: #e3e7ec;
+    --ok: #0f7b4f;
+    --ok-bg: #e7f5ee;
+    --due: #a45c07;
+    --due-bg: #fdf1dd;
+    --expired: #b3261e;
+    --expired-bg: #fbe9e7;
+    --missing: #5c6672;
+    --missing-bg: #eceff2;
+    --accent: #1d4ed8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  header {
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+    padding: 18px 28px;
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 19px; margin: 0; letter-spacing: -0.01em; }
+  header .hindi { color: var(--muted); font-weight: 500; }
+  header .tag { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  header a { color: var(--accent); font-size: 13px; text-decoration: none; }
+  main { padding: 24px 28px 60px; max-width: 1180px; margin: 0 auto; }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 22px; }
+  .stat {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 16px; min-width: 120px;
+  }
+  .stat .n { font-size: 22px; font-weight: 600; line-height: 1.1; }
+  .stat .l { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .cols { display: grid; grid-template-columns: 380px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px; margin-bottom: 20px;
+  }
+  .card h2 { font-size: 14px; margin: 0 0 4px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+  .card p.hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  input, select {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+    font: inherit; background: #fff; color: var(--ink);
+  }
+  input:focus, select:focus { outline: 2px solid #c7d2fe; border-color: #a5b4fc; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .docblock { border-top: 1px dashed var(--line); margin-top: 14px; padding-top: 6px; }
+  .docblock .dhead { font-size: 12px; font-weight: 600; color: var(--ink); margin-top: 8px; }
+  button {
+    font: inherit; border-radius: 8px; border: 1px solid transparent; cursor: pointer;
+    padding: 9px 14px; font-weight: 500;
+  }
+  button.primary { background: var(--accent); color: #fff; }
+  button.primary:hover { background: #1a43b8; }
+  button.confirm { background: var(--ok); color: #fff; }
+  button.ghost { background: #fff; border-color: var(--line); color: var(--ink); }
+  button:disabled { opacity: 0.55; cursor: default; }
+  .actions { margin-top: 16px; display: flex; gap: 10px; }
+  .staged { margin-top: 14px; border: 1px solid #cdd7ff; background: #f2f5ff; border-radius: 10px; padding: 12px 14px; display: none; }
+  .staged.show { display: block; }
+  .staged pre { margin: 8px 0 12px; font-size: 12px; white-space: pre-wrap; color: #23305c; }
+  .staged .warn { font-size: 12px; color: #23305c; margin: 0 0 10px; }
+  .vehicle { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+  .vehicle .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .plate {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600;
+    letter-spacing: 0.06em; background: #eef1f5; border-radius: 6px; padding: 3px 8px; font-size: 13px;
+  }
+  .owner { color: var(--muted); font-size: 13px; }
+  .docs { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+  .doc { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .doc .k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .doc .v { font-size: 13px; margin-top: 2px; }
+  .pill {
+    display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px;
+    border-radius: 999px; letter-spacing: 0.02em;
+  }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.due_soon { background: var(--due-bg); color: var(--due); }
+  .pill.expired { background: var(--expired-bg); color: var(--expired); }
+  .pill.missing { background: var(--missing-bg); color: var(--missing); }
+  .empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+  td.overdue { color: var(--expired); font-weight: 600; }
+  .toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+    background: #14181f; color: #fff; padding: 10px 16px; border-radius: 8px;
+    font-size: 13px; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 80vw;
+  }
+  .toast.show { opacity: 1; }
+  .toast.error { background: var(--expired); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gaadi Sathi <span class="hindi">· गाड़ी साथी</span></h1>
+  <span class="tag">vehicle compliance intake</span>
+  <span class="spacer"></span>
+  <a href="/docs" target="_blank" rel="noreferrer">API docs</a>
+</header>
+
+<main>
+  <div class="stats" id="stats"></div>
+
+  <div class="cols">
+    <div>
+      <section class="card">
+        <h2>New intake</h2>
+        <p class="hint">Staged first, saved only when you confirm. Same path a WhatsApp message will take.</p>
+        <form id="intake-form" autocomplete="off">
+          <div class="row">
+            <div>
+              <label for="phone">Owner phone</label>
+              <input id="phone" name="phone" placeholder="98765 43210" required />
+            </div>
+            <div>
+              <label for="name">Owner name</label>
+              <input id="name" name="name" placeholder="Ravi Kumar" />
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label for="reg">Registration number</label>
+              <input id="reg" name="reg" placeholder="MH12AB1234" required />
+            </div>
+            <div>
+              <label for="vclass">Vehicle</label>
+              <select id="vclass" name="vclass">
+                <option value="two_wheeler">Two-wheeler</option>
+                <option value="car">Car</option>
+                <option value="commercial">Commercial</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label for="make">Make</label>
+              <input id="make" name="make" placeholder="Honda" />
+            </div>
+            <div>
+              <label for="model">Model</label>
+              <input id="model" name="model" placeholder="Activa 6G" />
+            </div>
+          </div>
+
+          <div class="docblock">
+            <div class="dhead">Insurance</div>
+            <div class="row">
+              <div>
+                <label for="ins_until">Valid until</label>
+                <input id="ins_until" type="date" required />
+              </div>
+              <div>
+                <label for="ins_no">Policy number</label>
+                <input id="ins_no" placeholder="optional" />
+              </div>
+            </div>
+          </div>
+
+          <div class="docblock">
+            <div class="dhead">PUC</div>
+            <div class="row">
+              <div>
+                <label for="puc_until">Valid until</label>
+                <input id="puc_until" type="date" required />
+              </div>
+              <div>
+                <label for="puc_no">Certificate number</label>
+                <input id="puc_no" placeholder="optional" />
+              </div>
+            </div>
+          </div>
+
+          <div class="docblock">
+            <div class="dhead">Driving licence <span style="font-weight:400;color:var(--muted)">(owner, optional)</span></div>
+            <div class="row">
+              <div>
+                <label for="dl_until">Valid until</label>
+                <input id="dl_until" type="date" />
+              </div>
+              <div>
+                <label for="dl_no">Licence number</label>
+                <input id="dl_no" placeholder="optional" />
+              </div>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button class="primary" type="submit" id="stage-btn">Stage draft</button>
+            <button class="ghost" type="reset">Clear</button>
+          </div>
+        </form>
+
+        <div class="staged" id="staged">
+          <div class="dhead" style="margin-top:0">Staged, not on record yet</div>
+          <pre id="staged-text"></pre>
+          <p class="warn">Nothing is saved until you confirm. Confirm is safe to press twice.</p>
+          <div class="actions" style="margin-top:0">
+            <button class="confirm" id="confirm-btn">Confirm and save</button>
+            <button class="ghost" id="discard-btn">Discard</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div>
+      <section class="card">
+        <h2>Vehicles on record</h2>
+        <p class="hint" id="vehicles-hint">Loading…</p>
+        <div id="vehicles"></div>
+      </section>
+
+      <section class="card">
+        <h2>Due in the next 30 days</h2>
+        <p class="hint">The reminder queue a WhatsApp nudge would read from.</p>
+        <div id="reminders"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const STATUS_LABEL = { ok: "valid", due_soon: "due soon", expired: "expired", missing: "missing" };
+let stagedDraftId = null;
+
+function toast(message, isError) {
+  const el = document.getElementById("toast");
+  el.textContent = message;
+  el.className = "toast show" + (isError ? " error" : "");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.className = "toast"; }, 4000);
+}
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = body.detail;
+    const message = typeof detail === "string" ? detail
+      : detail && detail.errors ? detail.errors.join(" · ")
+      : JSON.stringify(detail || body);
+    throw new Error(message);
+  }
+  return body;
+}
+
+function pill(status) {
+  return `<span class="pill ${status}">${STATUS_LABEL[status] || status}</span>`;
+}
+
+function renderStats(vehicles, reminders) {
+  const counts = vehicles.status_counts || {};
+  const cards = [
+    ["Vehicles", vehicles.count ?? 0, ""],
+    ["Expired", counts.expired || 0, "expired"],
+    ["Due soon", counts.due_soon || 0, "due_soon"],
+    ["Missing a doc", counts.missing || 0, "missing"],
+    ["Nudges queued", reminders.count ?? 0, ""],
+  ];
+  document.getElementById("stats").innerHTML = cards.map(([label, n, status]) =>
+    `<div class="stat"><div class="n" style="${status ? `color:var(--${status})` : ""}">${n}</div>
+     <div class="l">${label}</div></div>`).join("");
+}
+
+function renderVehicles(vehicles) {
+  const host = document.getElementById("vehicles");
+  const hint = document.getElementById("vehicles-hint");
+  if (!vehicles.vehicles.length) {
+    hint.textContent = "Nothing on record yet. Stage an intake on the left.";
+    host.innerHTML = "";
+    return;
+  }
+  hint.textContent = `${vehicles.count} vehicle${vehicles.count === 1 ? "" : "s"}`;
+  host.innerHTML = vehicles.vehicles.map(v => {
+    const docs = v.documents.map(d => `
+      <div class="doc">
+        <div class="k">${d.doc_type}</div>
+        <div class="v">${d.valid_until} · ${pill(d.status)}</div>
+        <div class="v" style="color:var(--muted);font-size:12px">
+          ${d.days_remaining < 0 ? `${Math.abs(d.days_remaining)} days ago` : `${d.days_remaining} days left`}
+        </div>
+      </div>`).join("");
+    const missing = v.missing_documents.map(t => `
+      <div class="doc"><div class="k">${t}</div><div class="v">${pill("missing")}</div></div>`).join("");
+    return `<div class="vehicle">
+      <div class="top">
+        <span class="plate">${v.reg_number}</span>
+        <span class="owner">${v.owner.name || "unnamed"} · ${v.owner.phone}</span>
+        <span style="margin-left:auto">${pill(v.overall_status)}</span>
+      </div>
+      <div class="docs">${docs}${missing}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderReminders(reminders) {
+  const host = document.getElementById("reminders");
+  if (!reminders.items.length) {
+    host.innerHTML = '<div class="empty">Nothing due in the next 30 days.</div>';
+    return;
+  }
+  host.innerHTML = `<table><thead><tr>
+      <th>Nudge on</th><th>Vehicle</th><th>Document</th><th>Expires</th><th>Owner</th>
+    </tr></thead><tbody>${reminders.items.map(r => `
+      <tr>
+        <td class="${r.overdue ? "overdue" : ""}">${r.due_on}${r.overdue ? " (overdue)" : ""}</td>
+        <td><span class="plate">${r.reg_number}</span></td>
+        <td>${r.doc_type}</td>
+        <td>${r.valid_until}</td>
+        <td>${r.owner_name || ""} <span style="color:var(--muted)">${r.phone}</span></td>
+      </tr>`).join("")}</tbody></table>`;
+}
+
+async function load() {
+  try {
+    const [vehicles, reminders] = await Promise.all([
+      api("/api/vehicles"),
+      api("/api/reminders/due?within_days=30"),
+    ]);
+    renderStats(vehicles, reminders);
+    renderVehicles(vehicles);
+    renderReminders(reminders);
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function buildPayload() {
+  const val = id => document.getElementById(id).value.trim();
+  const documents = [
+    { doc_type: "insurance", valid_until: val("ins_until"), identifier: val("ins_no") || null, issuer: null },
+    { doc_type: "puc", valid_until: val("puc_until"), identifier: val("puc_no") || null, issuer: null },
+  ];
+  if (val("dl_until")) {
+    documents.push({ doc_type: "licence", valid_until: val("dl_until"), identifier: val("dl_no") || null, issuer: null });
+  }
+  return {
+    channel: "manual",
+    payload: {
+      owner: { phone: val("phone"), name: val("name") || null },
+      vehicle: {
+        reg_number: val("reg"), vehicle_class: val("vclass"),
+        make: val("make") || null, model: val("model") || null,
+      },
+      documents,
+    },
+  };
+}
+
+document.getElementById("intake-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const btn = document.getElementById("stage-btn");
+  btn.disabled = true;
+  try {
+    const draft = await api("/api/intake/drafts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(buildPayload()),
+    });
+    stagedDraftId = draft.id;
+    document.getElementById("staged-text").textContent = draft.message;
+    document.getElementById("staged").classList.add("show");
+    toast("Draft staged. Confirm to put it on record.");
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("confirm-btn").addEventListener("click", async () => {
+  if (!stagedDraftId) return;
+  const btn = document.getElementById("confirm-btn");
+  btn.disabled = true;
+  try {
+    const result = await api(`/api/intake/drafts/${stagedDraftId}/confirm`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ actor: "dashboard" }),
+    });
+    toast(`${result.vehicle.reg_number} is on record`);
+    document.getElementById("staged").classList.remove("show");
+    document.getElementById("intake-form").reset();
+    stagedDraftId = null;
+    load();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("discard-btn").addEventListener("click", () => {
+  stagedDraftId = null;
+  document.getElementById("staged").classList.remove("show");
+  toast("Draft left unsaved");
+});
+
+load();
+</script>
+</body>
+</html>
