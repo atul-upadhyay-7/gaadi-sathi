@@ -1,0 +1,182 @@
+"""Data model: owners, vehicles, compliance documents, intake drafts, audit trail."""
+
+import enum
+import uuid
+from datetime import date, datetime
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+class DocType(str, enum.Enum):
+    insurance = "insurance"
+    puc = "puc"
+    fitness = "fitness"
+    road_tax = "road_tax"
+    licence = "licence"
+
+
+class VehicleClass(str, enum.Enum):
+    two_wheeler = "two_wheeler"
+    car = "car"
+    commercial = "commercial"
+
+
+class Source(str, enum.Enum):
+    manual = "manual"
+    rc_scan = "rc_scan"
+    whatsapp = "whatsapp"
+    kipps_cms = "kipps_cms"
+
+
+class Channel(str, enum.Enum):
+    manual = "manual"
+    whatsapp = "whatsapp"
+    kipps_cms = "kipps_cms"
+    api = "api"
+
+
+class DraftState(str, enum.Enum):
+    open = "open"
+    confirmed = "confirmed"
+    abandoned = "abandoned"
+    expired = "expired"
+
+
+class Owner(Base):
+    __tablename__ = "owners"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    phone: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    name: Mapped[str | None] = mapped_column(String(120))
+    language: Mapped[str] = mapped_column(String(8), nullable=False, default="hi")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    vehicles: Mapped[list["Vehicle"]] = relationship(back_populates="owner")
+
+
+class Vehicle(Base):
+    __tablename__ = "vehicles"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id", ondelete="CASCADE"), nullable=False)
+    # Stored normalised (upper case, no spaces or hyphens); this is the natural key.
+    reg_number: Mapped[str] = mapped_column(String(16), unique=True, nullable=False)
+    vehicle_class: Mapped[str] = mapped_column(String(16), nullable=False, default=VehicleClass.two_wheeler.value)
+    make: Mapped[str | None] = mapped_column(String(80))
+    model: Mapped[str | None] = mapped_column(String(80))
+    fuel_type: Mapped[str | None] = mapped_column(String(20))
+    registered_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    owner: Mapped[Owner] = relationship(back_populates="vehicles")
+    documents: Mapped[list["ComplianceDocument"]] = relationship(back_populates="vehicle")
+
+
+class ComplianceDocument(Base):
+    """One document with an expiry. A licence belongs to the owner, the rest to a vehicle."""
+
+    __tablename__ = "compliance_documents"
+    __table_args__ = (
+        CheckConstraint(
+            "(vehicle_id IS NOT NULL) OR (owner_id IS NOT NULL)",
+            name="ck_document_has_subject",
+        ),
+        Index(
+            "uq_active_document_per_subject_type",
+            "vehicle_id",
+            "doc_type",
+            unique=True,
+            postgresql_where=text("is_active AND vehicle_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    vehicle_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("vehicles.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("owners.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    doc_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    identifier: Mapped[str | None] = mapped_column(String(80))
+    issuer: Mapped[str | None] = mapped_column(String(120))
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    valid_until: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default=Source.manual.value)
+    # Nothing counts as on record until this is set. Drafts never set it.
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    vehicle: Mapped[Vehicle | None] = relationship(back_populates="documents")
+    owner: Mapped[Owner | None] = relationship()
+
+
+class IntakeDraft(Base):
+    """A staged intake. Partial data is collected here until someone confirms it."""
+
+    __tablename__ = "intake_drafts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False, default=Channel.manual.value)
+    phone: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default=DraftState.open.value, index=True)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    result_vehicle_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuditEvent(Base):
+    """Append-only trail of what changed and through which channel."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class Reminder(Base):
+    """A scheduled nudge. Day 1 writes them on confirmation; delivery comes later."""
+
+    __tablename__ = "reminders"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("compliance_documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    due_on: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False, default=Channel.whatsapp.value)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
