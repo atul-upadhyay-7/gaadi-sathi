@@ -1,6 +1,6 @@
 # Data model
 
-Six tables. Postgres 14+, all timestamps timezone-aware, all ids UUIDs.
+Eight tables. Postgres 14+, all timestamps timezone-aware, all ids UUIDs.
 
 ## owners
 
@@ -63,14 +63,49 @@ is corrected in the draft, then confirmed once.
 | --- | --- |
 | document_id | one per document |
 | due_on | 30 days before expiry, but never in the past |
-| channel, status | `whatsapp`, `pending` |
+| channel, status | `whatsapp`; `pending`, or `superseded` once the document it belongs to is replaced |
 
 The queue is what a delivery job will read. Nothing sends yet.
+
+## consents
+
+What the owner agreed to, and where that agreement came from.
+
+| column | notes |
+| --- | --- |
+| owner_id | who agreed |
+| purpose | `reminders` today; the column exists so a second purpose does not need a new table |
+| status | `granted` or `revoked` |
+| channel | `whatsapp`, `kipps_cms`, `manual`, `api` |
+| evidence | what the owner actually said, so the record is not just a checkbox |
+| source_event_id | the webhook event that carried it, or the draft id |
+
+Append-only: the newest row for an owner and purpose wins, and an opt-out is a
+new row rather than an edit. "They agreed on 14 Dec, in these words, through
+this channel" is the thing that has to survive.
+
+No consent means no reminder. `/api/reminders/due` lists only owners whose
+latest consent is `granted`, and counts the rest as suppressed.
+
+## webhook_events
+
+One row per inbound webhook event, keyed by the sender's idempotency key.
+
+| column | notes |
+| --- | --- |
+| event_id | unique: the sender's key, one per real event |
+| event_type | `intake.confirmed`, `document.renewed`, `consent.recorded` |
+| source | the channel the event came from |
+| payload_hash | sha256 of the raw body, so a reused id with a different body is caught |
+| status | `processed` or `failed` |
+| attempts, duplicates | how often it was retried, how often it was redelivered after success |
+| response_status, response_body | what we answered, so a duplicate returns the first answer |
 
 ## audit_events
 
 Append-only: `entity_type`, `entity_id`, `action` (`draft.created`,
-`draft.updated`, `intake.confirmed`, `document.added`), `channel`, `actor`,
+`draft.updated`, `draft.confirmed`, `intake.confirmed`, `document.added`,
+`consent.granted`, `consent.revoked`), `channel`, `actor`,
 JSONB payload. Enough to answer "who put this on record, and how".
 
 ## Status rules
