@@ -34,7 +34,7 @@ from app.main import app  # noqa: E402
 
 TABLES = (
     "owners, vehicles, compliance_documents, intake_drafts, audit_events, reminders, "
-    "consents, webhook_events"
+    "consents, webhook_events, delivery_attempts"
 )
 
 

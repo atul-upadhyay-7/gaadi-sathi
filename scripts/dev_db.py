@@ -16,6 +16,21 @@ DATA_DIR = ROOT / ".pgdata"
 DATABASES = ("gaadi_sathi", "gaadi_sathi_test")
 
 
+def _write_env(path: pathlib.Path, database_url: str) -> None:
+    """Set DATABASE_URL and leave every other line alone.
+
+    Rewriting the whole file used to drop WEBHOOK_SECRET and the delivery
+    settings the moment someone re-ran this script.
+    """
+    kept = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("DATABASE_URL=") or not line.strip():
+                continue
+            kept.append(line)
+    path.write_text("\n".join([f"DATABASE_URL={database_url}", *kept]) + "\n", encoding="utf-8")
+
+
 def main() -> int:
     DATA_DIR.mkdir(exist_ok=True)
     server = pgserver.get_server(str(DATA_DIR), cleanup_mode=None)
@@ -32,7 +47,7 @@ def main() -> int:
     dev_url = driver.replace("/postgres?", "/gaadi_sathi?", 1)
     test_url = driver.replace("/postgres?", "/gaadi_sathi_test?", 1)
 
-    (ROOT / ".env").write_text(f"DATABASE_URL={dev_url}\n", encoding="utf-8")
+    _write_env(ROOT / ".env", dev_url)
 
     print()
     print("dev  :", dev_url)

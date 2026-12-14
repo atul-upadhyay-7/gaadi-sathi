@@ -235,7 +235,7 @@
 
       <section class="card">
         <h2>Due in the next 30 days</h2>
-        <p class="hint">The reminder queue a WhatsApp nudge would read from.</p>
+        <p class="hint">The reminder queue the worker reads from, and sends.</p>
         <div id="reminders"></div>
       </section>
     </div>
@@ -333,7 +333,7 @@ function renderReminders(reminders) {
     </tr></thead><tbody>${reminders.items.map(r => `
       <tr>
         <td class="${r.overdue ? "overdue" : ""}">${r.due_on}${r.overdue ? " (overdue)" : ""}</td>
-        <td><span class="plate">${r.reg_number}</span></td>
+        <td>${r.reg_number ? `<span class="plate">${r.reg_number}</span>` : '<span style="color:var(--muted)">owner</span>'}</td>
         <td>${r.doc_type}</td>
         <td>${r.valid_until}</td>
         <td>${r.owner_name || ""} <span style="color:var(--muted)">${r.phone}</span></td>

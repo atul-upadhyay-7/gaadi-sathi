@@ -21,6 +21,15 @@ class Settings(BaseSettings):
     webhook_secret: str = ""
     # How far a signed timestamp may drift before the call is refused.
     webhook_tolerance_seconds: int = 300
+    # Where a nudge actually goes: outbox (a file), ntfy (a free push topic), kipps.
+    delivery_channel: str = "outbox"
+    delivery_outbox_path: str = "var/outbox.jsonl"
+    # How many times one reminder is tried before it is given up on.
+    delivery_max_attempts: int = 3
+    # First retry waits this long; each further retry doubles it.
+    delivery_retry_base_minutes: int = 5
+    ntfy_topic: str = ""
+    ntfy_base_url: str = "https://ntfy.sh"
 
 
 @lru_cache
