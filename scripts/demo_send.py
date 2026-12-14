@@ -76,6 +76,7 @@ def main() -> int:
         ("GJ01XY9876", "9000000001", "Meera Joshi", "hi", 12, 400, 20),
         ("RJ14CV0002", "9000000002", "Imran Sheikh", "en", 5, 200, None),
         ("TN09BQ4455", "9000000003", "Lakshmi Iyer", "en", 300, 300, 7),
+        ("UP16AB3344", "9000000004", "Suman Verma", "hi", 25, 300, None),
     ]
     print("seeding synthetic owners through the signed webhook")
     for index, (reg, phone, name, language, insurance, puc, licence) in enumerate(seed, start=1):
@@ -85,12 +86,42 @@ def main() -> int:
         )
         print(f"  {reg:<12} {name:<14} HTTP {status}  {body.get('status')}  {body.get('overall_status')}")
 
-    print("\nqueue as the worker sees it")
+    opt_out = {
+        "event_id": f"send-demo-{run}-optout",
+        "event": "consent.recorded",
+        "source": "whatsapp",
+        "data": {"phone": "9000000004", "consent": {"reminders": False, "evidence": "owner said band karo"}},
+    }
+    status, body = call("/api/webhooks/intake", opt_out)
+    print(f"\nSuman Verma opts out before anything is due: HTTP {status} consent={body.get('consent')}")
+
+    renewal = {
+        "event_id": f"send-demo-{run}-renewal",
+        "event": "document.renewed",
+        "source": "whatsapp",
+        "data": {
+            "reg_number": "RJ14CV0002",
+            "document": {"doc_type": "insurance", "identifier": "POL-RJ14CV0002-R", "valid_until": day(365)},
+        },
+    }
+    status, body = call("/api/webhooks/intake", renewal)
+    print(f"Imran Sheikh renews insurance for a year: HTTP {status} {body.get('overall_status')}")
+
+    print("\nthe cadence as the worker sees it")
+    _, stages = call("/api/reminders/stages?within_days=60")
     _, due = call("/api/reminders/due?within_days=30")
-    for item in due["items"]:
+    for item in stages["items"]:
         subject = item["reg_number"] or "owner"
-        print(f"  {item['due_on']}  {item['doc_type']:<9} {subject:<12} {item['owner_name']:<14} consent={item['consent']}")
-    print(f"  suppressed without consent: {due['suppressed_without_consent']}")
+        print(
+            f"  {item['due_on']}  {item['stage']:>2}d  {item['doc_type']:<9} {subject:<12} "
+            f"{item['owner_name']:<14} {item['status']}"
+        )
+    print(
+        f"  queued in the next 30 days: {due['count']}, of which due today: "
+        f"{len([i for i in due['items'] if i['due_on'] <= str(date.today())])}, "
+        f"suppressed without consent: {due['suppressed_without_consent']}"
+    )
+
 
     print("\ndry run: nothing is sent, nothing is written")
     from app.worker import run_once

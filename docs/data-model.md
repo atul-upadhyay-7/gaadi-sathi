@@ -62,10 +62,12 @@ is corrected in the draft, then confirmed once.
 | column | notes |
 | --- | --- |
 | document_id | one per document |
-| due_on | 30 days before expiry, but never in the past |
+| due_on | the date this stage goes out: expiry minus 30, 7 or 1 days, or today when that date has already passed |
+| stage | `30`, `7` or `1`: which nudge of the cadence this row is. One row per stage per document |
 | channel, status | `whatsapp`; `pending`, `sent`, `failed` after the last attempt, `cancelled` on opt-out, or `superseded` once the document it belongs to is replaced |
 
-The queue is what a delivery job will read. Nothing sends yet.
+The queue is what the worker reads. Each row carries its stage, so the whole
+cadence is visible before any of it is sent, and each stage has its own status.
 
 ## consents
 

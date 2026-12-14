@@ -100,6 +100,10 @@
   .pill.due_soon { background: var(--due-bg); color: var(--due); }
   .pill.expired { background: var(--expired-bg); color: var(--expired); }
   .pill.missing { background: var(--missing-bg); color: var(--missing); }
+  .pill.sent { background: var(--ok-bg); color: var(--ok); }
+  .pill.pending { background: #eef0f3; color: #4a5260; }
+  .pill.failed { background: var(--expired-bg); color: var(--expired); }
+  .pill.cancelled, .pill.superseded { background: #eef0f3; color: #6b7280; }
   .empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
@@ -234,8 +238,8 @@
       </section>
 
       <section class="card">
-        <h2>Due in the next 30 days</h2>
-        <p class="hint">The reminder queue the worker reads from, and sends.</p>
+        <h2>Reminder stages</h2>
+        <p class="hint">Every nudge for the next four months: 30 days before expiry, then 7, then 1.</p>
         <div id="reminders"></div>
       </section>
     </div>
@@ -318,37 +322,47 @@ function renderVehicles(vehicles) {
   }).join("");
 }
 
-function renderReminders(reminders) {
+const REMINDER_STATUS = {
+  pending: "waiting", sent: "sent", failed: "failed", cancelled: "cancelled", superseded: "replaced",
+};
+
+function renderStages(stages, reminders) {
   const host = document.getElementById("reminders");
   const suppressed = reminders.suppressed_without_consent || 0;
   const note = suppressed
     ? `<div class="empty" style="text-align:left">${suppressed} owner${suppressed === 1 ? "" : "s"} due but with no reminder consent on file, so nothing is queued for them.</div>`
     : "";
-  if (!reminders.items.length) {
-    host.innerHTML = note || '<div class="empty">Nothing due in the next 30 days.</div>';
+  if (!stages.items.length) {
+    host.innerHTML = '<div class="empty">No reminders queued yet.</div>' + note;
     return;
   }
   host.innerHTML = `<table><thead><tr>
-      <th>Nudge on</th><th>Vehicle</th><th>Document</th><th>Expires</th><th>Owner</th>
-    </tr></thead><tbody>${reminders.items.map(r => `
+      <th>Nudge on</th><th>Vehicle</th><th>Document</th><th>Stage</th><th>Expires</th><th>Owner</th><th>Status</th>
+    </tr></thead><tbody>${stages.items.map(r => {
+      const late = r.overdue && r.status === "pending";
+      return `
       <tr>
-        <td class="${r.overdue ? "overdue" : ""}">${r.due_on}${r.overdue ? " (overdue)" : ""}</td>
+        <td class="${late ? "overdue" : ""}">${r.due_on}${late ? " (overdue)" : ""}</td>
         <td>${r.reg_number ? `<span class="plate">${r.reg_number}</span>` : '<span style="color:var(--muted)">owner</span>'}</td>
         <td>${r.doc_type}</td>
+        <td>${r.stage}d</td>
         <td>${r.valid_until}</td>
-        <td>${r.owner_name || ""} <span style="color:var(--muted)">${r.phone}</span></td>
-      </tr>`).join("")}</tbody></table>` + note;
+        <td>${r.owner_name || ""} <span style="color:var(--muted)">${r.phone || ""}</span></td>
+        <td><span class="pill ${r.status}">${REMINDER_STATUS[r.status] || r.status}${r.attempts ? ` · ${r.attempts}×` : ""}</span></td>
+      </tr>`;
+    }).join("")}</tbody></table>` + note;
 }
 
 async function load() {
   try {
-    const [vehicles, reminders] = await Promise.all([
+    const [vehicles, reminders, stages] = await Promise.all([
       api("/api/vehicles"),
       api("/api/reminders/due?within_days=30"),
+      api("/api/reminders/stages?within_days=120"),
     ]);
     renderStats(vehicles, reminders);
     renderVehicles(vehicles);
-    renderReminders(reminders);
+    renderStages(stages, reminders);
   } catch (err) {
     toast(err.message, true);
   }

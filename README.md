@@ -4,10 +4,10 @@ Vehicle compliance intake for two-wheeler owners. An owner tells us the vehicle
 and when its papers run out; we keep that on record, know what is due before it
 lapses, and nudge the owner in their own language before it does.
 
-This is the day-3 build for the Kipps.AI Developer Hackathon (Season 2). Day 1
-was the intake path, day 2 the verified webhook and consent, and this is the send
-path: a worker that takes the due queue, renders the nudge, sends it, and keeps
-the evidence of every attempt.
+Built for the Kipps.AI Developer Hackathon (Season 2). Day 1 was the intake
+path, day 2 the verified webhook and consent, day 3 the send path, and this
+finishes it: a 30/7/1-day cadence with a stage per reminder, a scheduler that
+runs the worker on its own, and a dashboard that shows where every nudge sits.
 
 ## What runs today
 
@@ -22,12 +22,20 @@ the evidence of every attempt.
   and a redelivered event returns the first answer and writes nothing.
 - **Consent is stored, not assumed:** who agreed to reminders, in what words,
   through which channel, and when. No granted consent means no message.
-- **A worker sends the nudges** (`python3 -m app.worker`): it takes what is due,
-  writes the message in the owner's language (Hindi or English), sends it through
-  the configured channel, and records every attempt with its outcome. Failures
-  are retried with a doubling backoff and given up on after a set number of
-  tries. An opt-out cancels the pending nudges before anything is sent. See
+- **A worker sends the nudges** (`python3 -m app.worker`): it takes what is due
+  today, writes the message in the owner's language (Hindi or English), sends it
+  through the configured channel, and records every attempt with its outcome.
+  Failures are retried with a doubling backoff and given up on after a set number
+  of tries. An opt-out cancels the pending nudges before anything is sent. See
   [the send path](docs/delivery.md).
+- **A 30/7/1-day cadence**, one reminder row per stage, created when the document
+  is confirmed, so the whole schedule is visible before any of it goes out. A
+  stage that is already in the past when the document arrives becomes one
+  catch-up nudge today instead of three at once.
+- **A scheduler** (`python3 -m app.scheduler`, or `scripts/run_scheduler.sh`)
+  that runs the worker on its own, logs a JSON line per pass, stops cleanly on
+  SIGTERM, and takes a Postgres advisory lock so two runs can never double-send.
+  A systemd unit and a cron line are in `deploy/`.
 - **One channel is wired for real:** a free ntfy.sh topic, so a nudge actually
   lands somewhere a person can open and read. The Kipps WhatsApp leg is an
   adapter that refuses to pretend until there is a key and a documented send
@@ -100,10 +108,12 @@ app/
   render.py          the nudge, in the owner's language
   delivery.py        the outbound seam: outbox, ntfy, kipps
   worker.py          one pass over the queue: send, record, retry
+  scheduler.py       run the worker on a cadence, one JSON log line per pass
   channels/          the seam a WhatsApp or Kipps adapter plugs into
   routers/           health, intake, vehicles, reminders, webhooks
   static/index.html  the dashboard
-scripts/             dev database, table creation, seed, run, webhook and send demos
+deploy/              systemd unit and a cron line for the scheduler
+scripts/             dev database, migrations, seed, run, scheduler, demos
 tests/               pytest, run against a real Postgres
 docs/                data model, webhook contract, send path, WhatsApp wiring
 ```
@@ -122,6 +132,7 @@ docs/                data model, webhook contract, send path, WhatsApp wiring
 | POST | `/api/vehicles/{reg}/documents` | Add a renewal |
 | GET | `/api/reminders/due?within_days=30` | The queue, consented owners only |
 | GET | `/api/reminders/attempts` | Every send attempt and what the channel said |
+| GET | `/api/reminders/stages` | Every stage of every reminder, with its status |
 | GET | `/health` | Liveness plus row counts |
 
 ## Tests
@@ -130,7 +141,7 @@ docs/                data model, webhook contract, send path, WhatsApp wiring
 python3 -m pytest tests -q
 ```
 
-37 tests, run against a real Postgres (`gaadi_sathi_test`, created by
+47 tests, run against a real Postgres (`gaadi_sathi_test`, created by
 `scripts/dev_db.py`), so the partial unique index and the JSONB columns are
 exercised rather than assumed. The webhook tests sign real bodies, and the worker
 tests run the real loop against a recording channel, so the signature path and
@@ -143,15 +154,14 @@ the retry path are tested rather than bypassed.
   described in `docs/wiring-whatsapp-and-kipps.md`.
 - **No WhatsApp transport.** The webhook is the door and `delivery.py` is the
   exit; a WhatsApp bridge that speaks either is the next piece.
-- **One nudge per document, not a 30/7/1 cadence.** The queue row is created 30
-  days before expiry; the 7-day and 1-day follow-ups need a stage on the row.
-- **No scheduler.** `--interval` loops in the foreground; a deployment runs it
-  from cron or a systemd timer.
 - **No delivery receipts.** The attempt keeps the provider's message id; nothing
   reads back whether it was opened.
+- **No per-owner quiet hours or rate limits.** One pass sends every nudge that is
+  due; a real owner base needs a cap per hour and a send window.
 - **No OCR.** Reading an RC photo needs either Kipps (no vision endpoint in the
   spec) or a separate OCR service.
 - **No auth.** Single-user local build; a real deployment needs it before the
   dashboard is exposed.
-- **No migrations tool yet.** Tables are created with SQLAlchemy `create_all`.
-  Alembic belongs here before the next schema change.
+- **No Alembic yet.** `scripts/migrate.py` creates missing tables and applies
+  the column additions an existing database needs (`reminders.stage`), and is
+  idempotent. Alembic is still the right answer before this ships to real data.

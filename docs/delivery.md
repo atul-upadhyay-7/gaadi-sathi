@@ -26,6 +26,27 @@ a licence has no vehicle to join to.
 `sendable()` keeps only owners whose latest consent is `granted`. No consent,
 no message.
 
+## The cadence: 30, then 7, then 1
+
+A document gets one reminder row per stage, created when it is confirmed, so the
+whole cadence exists and is visible before any of it is sent. `REMINDER_STAGES`
+defaults to `30,7,1`.
+
+`compliance.reminder_plan()` decides the dates, and it does not replay the past:
+a stage whose date has already gone by the time the document is confirmed is not
+queued. The most urgent of those becomes one catch-up nudge today, and the older
+ones are dropped. So:
+
+- a document expiring in 40 days: nudges at 10 days out (the 30-day stage), at
+  33 days (7-day), at 39 days (1-day);
+- a document expiring in 10 days: one nudge today, then 7 days, then 1 day;
+- a document that is already expired: one nudge today, saying how long ago.
+
+Each stage moves on its own: `pending` until its day, `sent` once delivered,
+`failed` after the last attempt, `cancelled` on an opt-out, `superseded` when
+the document it belongs to is replaced by a renewal. The worker only ever sends
+what is due today, so a 7-day nudge can never go out early.
+
 ## What a message says
 
 `app/render.py` writes the nudge in the owner's language (`hi` or `en`, from
@@ -84,7 +105,30 @@ An owner who opts out has every pending nudge cancelled (`status = cancelled`)
 before anything is sent, and nothing is sent for them again. The opt-out arrives
 as a `consent.recorded` webhook event, so it works without a redeploy.
 
-## Running it
+## Running it on its own
+
+`app/scheduler.py` runs the pass on a cadence, logs one JSON line per pass, and
+stops cleanly on SIGTERM:
+
+```bash
+python3 -m app.scheduler                      # every 300 seconds
+python3 -m app.scheduler --every 60 --log-file var/worker.log
+./scripts/run_scheduler.sh start              # background, with a pid file
+./scripts/run_scheduler.sh status | stop
+```
+
+For a real deployment there is a systemd unit (`deploy/gaadi-sathi-worker.service`)
+and a cron line (`deploy/crontab.example`). Both are a few lines because the
+scheduler is the only long-running part.
+
+Two schedulers cannot double-send. Every pass takes a Postgres advisory lock on
+a dedicated connection for its duration; a pass that cannot get it reports
+`"locked": true` and does nothing. The lock has to live on its own connection:
+a pass commits between messages, and a session-level advisory lock belongs to
+the connection that took it, so unlocking through the session could land on a
+different connection and leave the lock held for good.
+
+## Running it by hand
 
 ```bash
 python3 -m app.worker --once                      # one pass
@@ -100,13 +144,13 @@ changes nothing. `--today` moves the clock for the due calculation, which is how
 
 ## What is not here yet
 
-- **One nudge per document, not a 30/7/1 cadence.** The queue row is created 30
-  days before expiry and, once sent, does not come back at 7 and 1 days. That is
-  the next increment, and it needs a stage on the reminder row.
-- **No scheduler.** `--interval` loops in the foreground; in a deployment this is
-  a cron entry or a systemd timer. Nothing here needs Redis at this scale: the
-  queue is already a table, and the attempts table is the durable state.
 - **No delivery receipts.** ntfy returns a message id and the attempt keeps it;
   nothing reads back whether the owner opened it.
 - **No inbound reply handling.** "STOP" and "renewed" are recognized as events
   once a channel sends them to the webhook; the parsing lives in the channel.
+- **No per-owner quiet hours or rate limits.** One pass can send every nudge
+  that is due; with a real owner base that needs a cap per hour and a send
+  window, not just a consent check.
+- **No Redis.** The queue is a table and the attempts table is the durable
+  state, so a broker would add a moving part and a paid tier for nothing at this
+  scale.
