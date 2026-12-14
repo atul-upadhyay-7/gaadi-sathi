@@ -1,0 +1,24 @@
+# Run the reminder worker on its own, under systemd.
+#
+#   sudo cp deploy/gaadi-sathi-worker.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now gaadi-sathi-worker
+#   journalctl -u gaadi-sathi-worker -f
+#
+# Change the three paths below to wherever the checkout and its venv live.
+[Unit]
+Description=Gaadi Sathi reminder worker
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/atul/gaadi-sathi
+EnvironmentFile=/home/atul/gaadi-sathi/.env
+ExecStart=/home/atul/gaadi-sathi/.venv/bin/python -m app.scheduler --every 300 --log-file var/worker.log
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

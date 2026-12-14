@@ -1,0 +1,3 @@
+# One pass every five minutes, if a timer is simpler than a service.
+# Edit the path, then: crontab -e
+*/5 * * * * cd /home/atul/gaadi-sathi && .venv/bin/python -m app.worker --once >> var/worker.log 2>&1
