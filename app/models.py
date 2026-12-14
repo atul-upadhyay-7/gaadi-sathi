@@ -169,15 +169,23 @@ class AuditEvent(Base):
 
 
 class Reminder(Base):
-    """A scheduled nudge. Day 1 writes them on confirmation; delivery comes later."""
+    """One nudge for one document at one stage of the cadence.
+
+    A document gets a row per stage (30, 7 and 1 days before expiry), created
+    when it is confirmed, so the whole cadence is visible and answerable before
+    any of it is sent.
+    """
 
     __tablename__ = "reminders"
+    __table_args__ = (Index("ix_reminders_document_stage", "document_id", "stage"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     document_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("compliance_documents.id", ondelete="CASCADE"), nullable=False, index=True
     )
     due_on: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    # Days before expiry this nudge belongs to: 30, 7 or 1.
+    stage: Mapped[int] = mapped_column(Integer, nullable=False, default=30, server_default=text("30"))
     channel: Mapped[str] = mapped_column(String(16), nullable=False, default=Channel.whatsapp.value)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

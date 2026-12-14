@@ -313,16 +313,18 @@ def _write_document(
     session.add(document)
     session.flush()
 
-    session.add(
-        Reminder(
-            document_id=document.id,
-            due_on=compliance.reminder_date(
-                document.valid_until, date.today(), get_settings().due_soon_days
-            ),
-            channel=Channel.whatsapp.value,
-            status="pending",
+    # One row per stage, so the whole cadence exists from the moment the
+    # document is on record: 30 days before expiry, then 7, then 1.
+    for stage, due_on in compliance.reminder_plan(document.valid_until, date.today(), get_settings().stages):
+        session.add(
+            Reminder(
+                document_id=document.id,
+                due_on=due_on,
+                stage=stage,
+                channel=Channel.whatsapp.value,
+                status="pending",
+            )
         )
-    )
     return document
 
 

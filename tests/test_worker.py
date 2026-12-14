@@ -68,19 +68,19 @@ def create(client, **kwargs):
     return confirmed.json()
 
 
-def reminder_statuses(doc_type="insurance"):
-    """Status counts for one document type: the PUC reminder sits far in the future."""
+def reminder_statuses(doc_type="insurance", stage=None):
+    """Status counts for one document type and stage: the cadence has three rows."""
+    query = (
+        "SELECT r.status, count(*) FROM reminders r "
+        "JOIN compliance_documents d ON d.id = r.document_id "
+        "WHERE d.doc_type = :doc_type"
+    )
+    params = {"doc_type": doc_type}
+    if stage is not None:
+        query += " AND r.stage = :stage"
+        params["stage"] = stage
     with engine.begin() as conn:
-        return dict(
-            conn.execute(
-                text(
-                    "SELECT r.status, count(*) FROM reminders r "
-                    "JOIN compliance_documents d ON d.id = r.document_id "
-                    "WHERE d.doc_type = :doc_type GROUP BY r.status"
-                ),
-                {"doc_type": doc_type},
-            ).all()
-        )
+        return dict(conn.execute(text(query + " GROUP BY r.status"), params).all())
 
 
 def attempts():
@@ -95,9 +95,10 @@ def test_licence_expiry_reaches_the_queue(client):
 
     due = client.get("/api/reminders/due?within_days=30").json()
     licence = [item for item in due["items"] if item["doc_type"] == "licence"]
-    assert len(licence) == 1
-    assert licence[0]["subject"] == "owner"
-    assert licence[0]["reg_number"] is None
+    assert len(licence) == 3  # the whole cadence for a licence expiring in 20 days
+    assert {item["stage"] for item in licence} == {30, 7, 1}
+    assert {item["subject"] for item in licence} == {"owner"}
+    assert {item["reg_number"] for item in licence} == {None}
     assert licence[0]["owner_name"] == "Ravi Kumar"
 
     vehicle_docs = [item for item in due["items"] if item["subject"] == "vehicle"]
@@ -123,7 +124,9 @@ def test_worker_sends_a_hindi_nudge_and_records_the_attempt(client):
     assert rows[0][2] == "sent"
     assert rows[0][3] == "msg-1"
     assert rows[0][5] == "hi"
-    assert reminder_statuses("insurance") == {"sent": 1}
+    assert reminder_statuses("insurance", stage=30) == {"sent": 1}
+    assert reminder_statuses("insurance", stage=7) == {"pending": 1}
+    assert reminder_statuses("insurance", stage=1) == {"pending": 1}
 
 
 def test_english_owner_gets_english(client):
@@ -141,7 +144,7 @@ def test_a_failed_send_is_recorded_and_waits_before_retrying(client):
     first = run_once_channel(failing)
     assert first["failed"] == 1
     assert first["sent"] == 0
-    assert reminder_statuses("insurance") == {"pending": 1}
+    assert reminder_statuses("insurance", stage=30) == {"pending": 1}
     rows = attempts()
     assert rows[0][2] == "failed"
     assert rows[0][4] == "channel is down"
@@ -158,7 +161,7 @@ def test_a_failed_send_is_recorded_and_waits_before_retrying(client):
     third = run_once_channel(RecordingChannel())
     assert third["sent"] == 1
     assert [row[2] for row in attempts()] == ["failed", "sent"]
-    assert reminder_statuses() == {"sent": 1}
+    assert reminder_statuses("insurance", stage=30) == {"sent": 1}
 
 
 def test_it_gives_up_after_the_last_attempt(client):
@@ -169,7 +172,7 @@ def test_it_gives_up_after_the_last_attempt(client):
         create(client, insurance=10)
         summary = run_once_channel(RecordingChannel(fail_times=1))
         assert summary["failed"] == 1
-        assert reminder_statuses("insurance") == {"failed": 1}
+        assert reminder_statuses("insurance", stage=30) == {"failed": 1}
 
         # Given up on: it leaves the queue rather than being retried forever.
         again = run_once_channel(RecordingChannel())
@@ -211,10 +214,10 @@ def test_opt_out_cancels_pending_nudges(client):
 
     channel = RecordingChannel()
     summary = run_once_channel(channel)
-    assert summary["cancelled"] == 2  # both queued documents for that owner
+    assert summary["cancelled"] == 6  # three stages for insurance, three for PUC
     assert summary["sent"] == 0
     assert channel.messages == []
-    assert reminder_statuses("insurance") == {"cancelled": 1}
+    assert reminder_statuses("insurance", stage=30) == {"cancelled": 1}
 
 
 def test_no_consent_means_no_send(client):
@@ -234,7 +237,7 @@ def test_dry_run_writes_nothing(client):
     assert summary["previews"] and "बीमा" in summary["previews"][0]["text"]
     assert channel.messages == []
     assert attempts() == []
-    assert reminder_statuses("insurance") == {"pending": 1}
+    assert reminder_statuses("insurance", stage=30) == {"pending": 1}
 
 
 def test_controlled_clock_decides_what_is_due(client):
@@ -286,4 +289,4 @@ def test_an_adapter_crash_is_recorded_as_a_failed_attempt(client):
     rows = attempts()
     assert rows[0][2] == "failed"
     assert "boom" in rows[0][4]
-    assert reminder_statuses("insurance") == {"pending": 1}
+    assert reminder_statuses("insurance", stage=30) == {"pending": 1}

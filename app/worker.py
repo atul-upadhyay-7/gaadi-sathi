@@ -15,11 +15,11 @@ import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .db import SessionLocal
+from .db import SessionLocal, engine
 from .delivery import DeliveryNotConfigured, OutboundMessage, SendResult, get_channel
 from .models import ConsentStatus, DeliveryAttempt, Reminder
 from .queue import due_items, sendable
@@ -65,6 +65,31 @@ def cancel_opt_outs(session: Session, *, today: date) -> int:
     return len(revoked)
 
 
+# Any constant works: it only has to be the same in every worker process.
+SEND_LOCK_KEY = 907201
+
+
+def _try_lock():
+    """Take the send lock on its own connection.
+
+    It has to be a dedicated connection: a session-level advisory lock belongs to
+    the connection that took it, and the pass commits between messages, which
+    hands that connection back to the pool. Unlocking then could run on a
+    different connection and leave the lock held for good.
+    """
+    connection = engine.connect()
+    acquired = bool(connection.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": SEND_LOCK_KEY}).scalar())
+    if not acquired:
+        connection.close()
+        return None
+    return connection
+
+
+def _release_lock(connection) -> None:
+    connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": SEND_LOCK_KEY})
+    connection.close()
+
+
 def run_once(
     *,
     today: date | None = None,
@@ -73,13 +98,33 @@ def run_once(
     limit: int | None = None,
     session: Session | None = None,
 ) -> dict:
-    """One pass over the queue. Returns a summary of what happened."""
+    """One pass over the queue. Returns a summary of what happened.
+
+    Only one pass runs at a time: a Postgres advisory lock is held for the
+    duration, so a scheduler and a manual run cannot send the same nudge twice.
+    """
     settings = get_settings()
     today = today or date.today()
     own_session = session is None
     session = session or SessionLocal()
+    lock = None
 
     try:
+        lock = _try_lock()
+        if lock is None:
+            return {
+                "today": today.isoformat(),
+                "channel": channel_name or settings.delivery_channel,
+                "dry_run": dry_run,
+                "locked": True,
+                "considered": 0,
+                "sent": 0,
+                "failed": 0,
+                "skipped": 0,
+                "cancelled": 0,
+                "previews": [],
+            }
+
         if dry_run:
             cancelled = len(
                 [i for i in due_items(session, today=today, within_days=None)
@@ -89,7 +134,8 @@ def run_once(
             cancelled = cancel_opt_outs(session, today=today)
 
         channel = get_channel(channel_name)
-        items = sendable(due_items(session, today=today, within_days=settings.due_soon_days))
+        # within_days=0: today or overdue, never a nudge that is still in the future.
+        items = sendable(due_items(session, today=today, within_days=0))
 
         sent = failed = skipped = 0
         previews: list[dict] = []
@@ -178,6 +224,7 @@ def run_once(
             "today": today.isoformat(),
             "channel": channel.name,
             "dry_run": dry_run,
+            "locked": False,
             "considered": len(items),
             "sent": sent,
             "failed": failed,
@@ -186,6 +233,8 @@ def run_once(
             "previews": previews,
         }
     finally:
+        if lock is not None:
+            _release_lock(lock)
         if own_session:
             session.close()
 

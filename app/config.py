@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     due_soon_days: int = 30
     # How long an unconfirmed intake draft stays usable.
     draft_ttl_hours: int = 24
+    # Days before expiry at which a nudge goes out, most distant first.
+    reminder_stages: str = "30,7,1"
     timezone: str = "Asia/Kolkata"
     # Shared secret for the intake webhook. Empty closes the webhook: an event
     # that cannot be verified is never accepted, whatever it says.
@@ -30,6 +32,12 @@ class Settings(BaseSettings):
     delivery_retry_base_minutes: int = 5
     ntfy_topic: str = ""
     ntfy_base_url: str = "https://ntfy.sh"
+
+    @property
+    def stages(self) -> tuple[int, ...]:
+        """The cadence, parsed and ordered: 30, 7, 1."""
+        values = [int(part) for part in self.reminder_stages.split(",") if part.strip()]
+        return tuple(sorted(values, reverse=True))
 
 
 @lru_cache

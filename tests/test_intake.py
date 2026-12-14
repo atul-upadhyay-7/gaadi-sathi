@@ -152,8 +152,11 @@ def test_reminders_are_queued_for_each_document(client):
     draft = stage(client, payload(insurance_days=10, puc_days=400))
     confirm(client, draft["id"])
     due = client.get("/api/reminders/due?within_days=30").json()
-    assert due["count"] == 1
-    assert due["items"][0]["doc_type"] == "insurance"
+    # insurance expires in ten days, so the cadence is one nudge today (the
+    # 30-day stage caught up), then 7 days, then 1 day before expiry.
+    assert due["count"] == 3
+    assert {item["doc_type"] for item in due["items"]} == {"insurance"}
+    assert {item["stage"] for item in due["items"]} == {30, 7, 1}
     assert due["items"][0]["reg_number"] == "MH12AB1234"
 
 

@@ -124,7 +124,8 @@ def test_confirmed_event_writes_the_record_and_the_consent(client):
     assert "intake.confirmed" in actions
 
     due = client.get("/api/reminders/due?within_days=30").json()
-    assert due["count"] == 1
+    assert due["count"] == 3  # the whole cadence for a document expiring in 20 days
+    assert {item["stage"] for item in due["items"]} == {30, 7, 1}
     assert due["items"][0]["consent"] == "granted"
 
 
@@ -202,7 +203,7 @@ def test_unknown_event_type_is_refused(client):
 
 def test_revoked_consent_removes_the_owner_from_the_due_list(client):
     assert post(client, intake_event(insurance_days=10)).status_code == 200
-    assert client.get("/api/reminders/due").json()["count"] == 1
+    assert client.get("/api/reminders/due").json()["count"] == 3
 
     revoked = {
         "event_id": "evt-opt-out-1",
@@ -217,9 +218,9 @@ def test_revoked_consent_removes_the_owner_from_the_due_list(client):
 
     due = client.get("/api/reminders/due").json()
     assert due["count"] == 0
-    assert due["suppressed_without_consent"] == 1
+    assert due["suppressed_without_consent"] == 3
     everything = client.get("/api/reminders/due?consented_only=false").json()
-    assert everything["count"] == 1
+    assert everything["count"] == 3
     assert everything["items"][0]["consent"] == "revoked"
 
 

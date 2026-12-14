@@ -69,7 +69,27 @@ def build_report(
     }
 
 
-def reminder_date(valid_until: date, today: date, lead_days: int) -> date:
-    """When to start nudging: the lead time before expiry, but never in the past."""
-    candidate = valid_until - timedelta(days=lead_days)
-    return max(candidate, today)
+def reminder_plan(valid_until: date, today: date, stages: tuple[int, ...]) -> list[tuple[int, date]]:
+    """The nudges a document needs: one per stage, at the right date.
+
+    A stage whose date has already passed before the document was confirmed is
+    not replayed: the most urgent of those becomes one catch-up nudge today, and
+    the older ones are dropped. That way a document expiring in ten days gets a
+    nudge today, one at seven days, one at one day, and never three at once. A
+    document expiring in exactly seven days gets today's catch-up and the
+    one-day nudge, not two messages today.
+    """
+    plan: list[tuple[int, date]] = []
+    caught_up = False
+    for stage in stages:
+        due = valid_until - timedelta(days=stage)
+        if due < today:
+            if caught_up:
+                continue
+            due = today
+            caught_up = True
+        # Never two nudges for the same document on the same day.
+        if plan and due <= plan[-1][1]:
+            continue
+        plan.append((stage, due))
+    return plan

@@ -28,6 +28,7 @@ class DueItem:
     valid_until: date
     days_remaining: int
     due_on: date
+    stage: int
     overdue: bool
     subject: str
     reg_number: str | None
@@ -105,6 +106,7 @@ def due_items(
                 valid_until=doc.valid_until,
                 days_remaining=(doc.valid_until - today).days,
                 due_on=reminder.due_on,
+                stage=reminder.stage,
                 overdue=reminder.due_on < today,
                 subject=SUBJECT_VEHICLE if doc.vehicle_id else SUBJECT_OWNER,
                 reg_number=vehicle.reg_number if vehicle else None,
