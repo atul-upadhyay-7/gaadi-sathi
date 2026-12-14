@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
-from .routers import health, intake, reminders, vehicles
+from .routers import health, intake, reminders, vehicles, webhooks
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -30,6 +30,7 @@ def create_app() -> FastAPI:
     app.include_router(intake.router)
     app.include_router(vehicles.router)
     app.include_router(reminders.router)
+    app.include_router(webhooks.router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)

@@ -320,8 +320,12 @@ function renderVehicles(vehicles) {
 
 function renderReminders(reminders) {
   const host = document.getElementById("reminders");
+  const suppressed = reminders.suppressed_without_consent || 0;
+  const note = suppressed
+    ? `<div class="empty" style="text-align:left">${suppressed} owner${suppressed === 1 ? "" : "s"} due but with no reminder consent on file, so nothing is queued for them.</div>`
+    : "";
   if (!reminders.items.length) {
-    host.innerHTML = '<div class="empty">Nothing due in the next 30 days.</div>';
+    host.innerHTML = note || '<div class="empty">Nothing due in the next 30 days.</div>';
     return;
   }
   host.innerHTML = `<table><thead><tr>
@@ -333,7 +337,7 @@ function renderReminders(reminders) {
         <td>${r.doc_type}</td>
         <td>${r.valid_until}</td>
         <td>${r.owner_name || ""} <span style="color:var(--muted)">${r.phone}</span></td>
-      </tr>`).join("")}</tbody></table>`;
+      </tr>`).join("")}</tbody></table>` + note;
 }
 
 async function load() {

@@ -153,6 +153,23 @@ def validate_payload(payload: dict, *, today: date | None = None, require_docume
             if required not in present:
                 errors.append(f"documents: {required} is required to put a vehicle on record")
 
+    # Consent is optional on a payload, but when it is sent it must be explicit:
+    # a reminder is never sent to someone who did not agree to one.
+    consent_in = payload.get("consent") or {}
+    consent: dict | None = None
+    if consent_in:
+        reminders = consent_in.get("reminders")
+        if reminders is None:
+            errors.append("consent.reminders: required when a consent block is sent")
+        elif not isinstance(reminders, bool):
+            errors.append("consent.reminders: expected true or false")
+        else:
+            consent = {
+                "reminders": reminders,
+                "evidence": _clean_text(consent_in.get("evidence"), 240),
+                "language": _clean_text(consent_in.get("language"), 8),
+            }
+
     if errors:
         raise FieldErrors(errors)
 
@@ -171,4 +188,5 @@ def validate_payload(payload: dict, *, today: date | None = None, require_docume
             "registered_on": registered_on,
         },
         "documents": docs,
+        "consent": consent,
     }

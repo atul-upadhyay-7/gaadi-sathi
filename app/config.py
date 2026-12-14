@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     # How long an unconfirmed intake draft stays usable.
     draft_ttl_hours: int = 24
     timezone: str = "Asia/Kolkata"
+    # Shared secret for the intake webhook. Empty closes the webhook: an event
+    # that cannot be verified is never accepted, whatever it says.
+    webhook_secret: str = ""
+    # How far a signed timestamp may drift before the call is refused.
+    webhook_tolerance_seconds: int = 300
 
 
 @lru_cache

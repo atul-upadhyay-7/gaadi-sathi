@@ -1,6 +1,6 @@
 """Request/response shapes for the HTTP API."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -36,6 +36,7 @@ class IntakePayload(BaseModel):
     owner: OwnerIn
     vehicle: VehicleIn
     documents: list[DocumentIn] = []
+    consent: "ConsentIn | None" = None
 
 
 class DraftCreate(BaseModel):
@@ -62,3 +63,21 @@ class DraftOut(BaseModel):
     expires_at: Any
     confirmed_at: Any | None
     result_vehicle_id: UUID | None
+
+
+class ConsentIn(BaseModel):
+    reminders: bool = Field(description="Did the owner agree to reminder messages?")
+    evidence: str | None = Field(default=None, description="What they said, in their words")
+    language: str | None = Field(default=None, description="Reminder language, e.g. hi or en")
+
+
+class WebhookEventIn(BaseModel):
+    event_id: str = Field(
+        min_length=1,
+        max_length=120,
+        description="The sender's idempotency key: one value per real event, reused on redelivery",
+    )
+    event: str = Field(description="intake.confirmed or document.renewed")
+    source: Channel = Field(default=Channel.kipps_cms, description="Which channel this event came from")
+    occurred_at: datetime | None = Field(default=None, description="When the event happened upstream")
+    data: dict[str, Any] = Field(default_factory=dict, description="The event body, shaped by the event type")

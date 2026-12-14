@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     func,
@@ -180,3 +181,64 @@ class Reminder(Base):
     channel: Mapped[str] = mapped_column(String(16), nullable=False, default=Channel.whatsapp.value)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ConsentPurpose(str, enum.Enum):
+    reminders = "reminders"
+
+
+class ConsentStatus(str, enum.Enum):
+    granted = "granted"
+    revoked = "revoked"
+
+
+class Consent(Base):
+    """One row per consent decision. The newest row for an owner and purpose wins.
+
+    Append-only on purpose: "they agreed on 14 Dec, in these words" is the thing
+    that has to survive, and a revoked consent is a new row, not an edit.
+    """
+
+    __tablename__ = "consents"
+    __table_args__ = (Index("ix_consents_owner_purpose_created", "owner_id", "purpose", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id", ondelete="CASCADE"), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(24), nullable=False, default=ConsentPurpose.reminders.value)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    # What the owner actually said, so the record is not just a checkbox.
+    evidence: Mapped[str | None] = mapped_column(Text)
+    source_event_id: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    owner: Mapped[Owner] = relationship()
+
+
+class WebhookEventStatus(str, enum.Enum):
+    processed = "processed"
+    failed = "failed"
+
+
+class WebhookEvent(Base):
+    """An inbound webhook event, keyed by the sender's idempotency key.
+
+    A redelivered event that was already processed returns the stored response
+    and writes nothing. A redelivered event that failed is retried.
+    """
+
+    __tablename__ = "webhook_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    event_id: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    duplicates: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    response_status: Mapped[int | None] = mapped_column(Integer)
+    response_body: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

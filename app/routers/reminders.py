@@ -1,4 +1,4 @@
-"""What is due, and who to tell. Delivery is a later step; this is the queue."""
+"""What is due, and who may be told. Delivery is a later step; this is the queue."""
 
 from datetime import date, timedelta
 
@@ -7,13 +7,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_session
-from ..models import ComplianceDocument, Owner, Reminder, Vehicle
+from ..intake import latest_consents
+from ..models import ComplianceDocument, ConsentStatus, Owner, Reminder, Vehicle
 
 router = APIRouter(prefix="/api/reminders", tags=["reminders"])
 
 
 @router.get("/due")
-def due(within_days: int = 30, session: Session = Depends(get_session)) -> dict:
+def due(within_days: int = 30, consented_only: bool = True, session: Session = Depends(get_session)) -> dict:
+    """Documents coming due. Only owners who agreed to reminders are listed."""
     today = date.today()
     horizon = today + timedelta(days=within_days)
     rows = session.execute(
@@ -25,11 +27,22 @@ def due(within_days: int = 30, session: Session = Depends(get_session)) -> dict:
         .order_by(Reminder.due_on)
     ).all()
 
-    items = []
+    prepared = []
     for reminder, document, vehicle, owner in rows:
         if vehicle is None:
             continue
-        owner = owner or vehicle.owner
+        prepared.append((reminder, document, vehicle, owner or vehicle.owner))
+
+    consents = latest_consents(session, {owner.id for _, _, _, owner in prepared})
+
+    items = []
+    suppressed = 0
+    for reminder, document, vehicle, owner in prepared:
+        consent = consents.get(owner.id)
+        status = consent.status if consent else None
+        if consented_only and status != ConsentStatus.granted.value:
+            suppressed += 1
+            continue
         items.append(
             {
                 "due_on": reminder.due_on.isoformat(),
@@ -40,6 +53,13 @@ def due(within_days: int = 30, session: Session = Depends(get_session)) -> dict:
                 "owner_name": owner.name,
                 "phone": owner.phone,
                 "channel": reminder.channel,
+                "consent": status,
             }
         )
-    return {"within_days": within_days, "count": len(items), "items": items}
+    return {
+        "within_days": within_days,
+        "consented_only": consented_only,
+        "count": len(items),
+        "suppressed_without_consent": suppressed,
+        "items": items,
+    }
