@@ -1,13 +1,13 @@
 # Gaadi Sathi
 
 Vehicle compliance intake for two-wheeler owners. An owner tells us the vehicle
-and when its papers run out; we keep that on record and know what is due before
-it lapses.
+and when its papers run out; we keep that on record, know what is due before it
+lapses, and nudge the owner in their own language before it does.
 
-This is the day-2 build for the Kipps.AI Developer Hackathon (Season 2): the
-intake path now takes confirmed data from a verified webhook as well as the
-dashboard, keeps the owner's consent on record, and is safe to deliver the same
-event twice.
+This is the day-3 build for the Kipps.AI Developer Hackathon (Season 2). Day 1
+was the intake path, day 2 the verified webhook and consent, and this is the send
+path: a worker that takes the due queue, renders the nudge, sends it, and keeps
+the evidence of every attempt.
 
 ## What runs today
 
@@ -21,8 +21,20 @@ event twice.
   vehicle, a later event replaces the active expiry and retires the old reminder,
   and a redelivered event returns the first answer and writes nothing.
 - **Consent is stored, not assumed:** who agreed to reminders, in what words,
-  through which channel, and when. No granted consent means the owner is never
-  listed as due. An opt-out is its own event and its own row.
+  through which channel, and when. No granted consent means no message.
+- **A worker sends the nudges** (`python3 -m app.worker`): it takes what is due,
+  writes the message in the owner's language (Hindi or English), sends it through
+  the configured channel, and records every attempt with its outcome. Failures
+  are retried with a doubling backoff and given up on after a set number of
+  tries. An opt-out cancels the pending nudges before anything is sent. See
+  [the send path](docs/delivery.md).
+- **One channel is wired for real:** a free ntfy.sh topic, so a nudge actually
+  lands somewhere a person can open and read. The Kipps WhatsApp leg is an
+  adapter that refuses to pretend until there is a key and a documented send
+  contract.
+- **Every licence expiry reaches the queue.** A licence hangs off the owner, not
+  the vehicle, and the old queue joined through the vehicle, so licence nudges
+  never fired. The queue now resolves both subjects.
 - Validation that refuses bad data before it is stored: Indian registration
   formats (including the BH series), phone normalisation to E.164, expiry dates
   that are in the past by a typo, a document given twice in one intake.
@@ -30,12 +42,8 @@ event twice.
   can be attached to the owner.
 - Expiry status per document: `expired`, `due_soon` (inside 30 days, configurable)
   or `ok`, plus a list of documents a vehicle is missing.
-- Renewals replace the active document instead of overwriting it, so the old
-  record stays readable.
-- A reminder queue: one row per document, due 30 days before expiry, ready for a
-  WhatsApp nudge to read. Only owners who agreed are listed.
 - An audit trail of every draft, confirmation, document and consent change, with
-  the channel it came from.
+  the channel it came from, plus a delivery log of every send attempt.
 - A dashboard that shows all of the above, and OpenAPI docs at `/docs`.
 
 ## Quick start
@@ -54,22 +62,26 @@ creates the tables, seeds three sample vehicles and serves the app on
 http://127.0.0.1:8000. Without `WEBHOOK_SECRET` the app still runs; the webhook
 answers `503` and accepts nothing.
 
-To point at a hosted Postgres instead, set `DATABASE_URL` and run
-`python3 scripts/init_db.py` once. Nothing else changes: the app only reads the
-URL.
-
-### Watch the webhook work
+### Watch the whole path work
 
 With the server running in one terminal:
 
 ```bash
-WEBHOOK_SECRET=dev-secret python3 scripts/demo_webhook.py
+# synthetic owners in, queue, dry run, real send, and the delivery log
+WEBHOOK_SECRET=dev-secret DELIVERY_CHANNEL=ntfy NTFY_TOPIC=my-topic \
+    python3 scripts/demo_send.py
+
+# just the worker, on the data already there
+python3 -m app.worker --once --dry-run
+DELIVERY_CHANNEL=ntfy NTFY_TOPIC=my-topic python3 -m app.worker --once
 ```
 
-It posts synthetic, signed events: a create, the same event twice, an update
-that renews the insurance, a reused event id with a different body, a renewal
-for a vehicle that is not on record, an opt-out, a wrong secret and a stale
-timestamp. Every record in it is invented.
+`--dry-run` prints exactly what would go out, in each owner's language, and
+changes nothing. `--today 2026-12-20` moves the clock for the due calculation.
+
+Every record in the demos is invented. Nothing is sent to a real number: the
+demo channel is an ntfy topic, and anyone who knows the topic can read it, so it
+is for synthetic data only.
 
 ## Layout
 
@@ -77,18 +89,23 @@ timestamp. Every record in it is invented.
 app/
   main.py            FastAPI app, routers, dashboard mount
   models.py          owners, vehicles, compliance_documents, intake_drafts,
-                     reminders, consents, webhook_events, audit_events
+                     reminders, consents, webhook_events, delivery_attempts,
+                     audit_events
   schemas.py         request/response shapes
   validation.py      normalisation and the rules that reject bad input
   compliance.py      expiry maths and the vehicle status report
   intake.py          stage a draft, confirm it, apply a confirmed intake
   webhooks.py        signature check, replay window, idempotency, dispatch
+  queue.py           what is due, for the dashboard and the worker
+  render.py          the nudge, in the owner's language
+  delivery.py        the outbound seam: outbox, ntfy, kipps
+  worker.py          one pass over the queue: send, record, retry
   channels/          the seam a WhatsApp or Kipps adapter plugs into
   routers/           health, intake, vehicles, reminders, webhooks
   static/index.html  the dashboard
-scripts/             dev database, table creation, seed, run script, webhook demo
+scripts/             dev database, table creation, seed, run, webhook and send demos
 tests/               pytest, run against a real Postgres
-docs/                data model, webhook contract, how the WhatsApp agent plugs in
+docs/                data model, webhook contract, send path, WhatsApp wiring
 ```
 
 ## API
@@ -103,7 +120,8 @@ docs/                data model, webhook contract, how the WhatsApp agent plugs 
 | GET | `/api/vehicles/{reg}` | One vehicle, full report |
 | GET | `/api/vehicles/{reg}/status` | Just the status line |
 | POST | `/api/vehicles/{reg}/documents` | Add a renewal |
-| GET | `/api/reminders/due?within_days=30` | The nudge queue, consented owners only |
+| GET | `/api/reminders/due?within_days=30` | The queue, consented owners only |
+| GET | `/api/reminders/attempts` | Every send attempt and what the channel said |
 | GET | `/health` | Liveness plus row counts |
 
 ## Tests
@@ -112,23 +130,28 @@ docs/                data model, webhook contract, how the WhatsApp agent plugs 
 python3 -m pytest tests -q
 ```
 
-26 tests, run against a real Postgres (`gaadi_sathi_test`, created by
+37 tests, run against a real Postgres (`gaadi_sathi_test`, created by
 `scripts/dev_db.py`), so the partial unique index and the JSONB columns are
-exercised rather than assumed. The webhook tests sign real bodies with the test
-secret, so the signature path is tested rather than bypassed.
+exercised rather than assumed. The webhook tests sign real bodies, and the worker
+tests run the real loop against a recording channel, so the signature path and
+the retry path are tested rather than bypassed.
 
 ## Not built yet, on purpose
 
 - **No Kipps calls.** The 13 December access mail contains the API documentation
   link and no API key, so nothing here depends on their API. The adapter seam is
   described in `docs/wiring-whatsapp-and-kipps.md`.
-- **No WhatsApp transport.** The webhook is the door; a WhatsApp bridge that
-  signs and posts to it is the next piece.
-- **Reminders are queued, not sent.** The queue and the consent rule are in
-  place; delivery is a later step.
+- **No WhatsApp transport.** The webhook is the door and `delivery.py` is the
+  exit; a WhatsApp bridge that speaks either is the next piece.
+- **One nudge per document, not a 30/7/1 cadence.** The queue row is created 30
+  days before expiry; the 7-day and 1-day follow-ups need a stage on the row.
+- **No scheduler.** `--interval` loops in the foreground; a deployment runs it
+  from cron or a systemd timer.
+- **No delivery receipts.** The attempt keeps the provider's message id; nothing
+  reads back whether it was opened.
 - **No OCR.** Reading an RC photo needs either Kipps (no vision endpoint in the
   spec) or a separate OCR service.
 - **No auth.** Single-user local build; a real deployment needs it before the
   dashboard is exposed.
 - **No migrations tool yet.** Tables are created with SQLAlchemy `create_all`.
-  Alembic belongs here before the first schema change after launch.
+  Alembic belongs here before the next schema change.

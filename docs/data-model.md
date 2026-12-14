@@ -1,6 +1,6 @@
 # Data model
 
-Eight tables. Postgres 14+, all timestamps timezone-aware, all ids UUIDs.
+Nine tables. Postgres 14+, all timestamps timezone-aware, all ids UUIDs.
 
 ## owners
 
@@ -63,7 +63,7 @@ is corrected in the draft, then confirmed once.
 | --- | --- |
 | document_id | one per document |
 | due_on | 30 days before expiry, but never in the past |
-| channel, status | `whatsapp`; `pending`, or `superseded` once the document it belongs to is replaced |
+| channel, status | `whatsapp`; `pending`, `sent`, `failed` after the last attempt, `cancelled` on opt-out, or `superseded` once the document it belongs to is replaced |
 
 The queue is what a delivery job will read. Nothing sends yet.
 
@@ -100,6 +100,25 @@ One row per inbound webhook event, keyed by the sender's idempotency key.
 | status | `processed` or `failed` |
 | attempts, duplicates | how often it was retried, how often it was redelivered after success |
 | response_status, response_body | what we answered, so a duplicate returns the first answer |
+
+## delivery_attempts
+
+One row per try at sending one reminder, whatever the outcome.
+
+| column | notes |
+| --- | --- |
+| reminder_id | which nudge this was |
+| channel | `outbox`, `ntfy`, `kipps` |
+| attempt_no | 1, 2, 3 for the same reminder |
+| status | `sent` or `failed` |
+| provider_message_id | what the channel said it created |
+| provider_response | the channel's raw answer, kept as JSONB |
+| error | why it failed, when it did |
+| message_text, language | exactly what was sent, in which language |
+
+Retry timing is derived from these rows (last attempt time plus a doubling
+backoff), so a failure can never be remembered only in memory. The attempts also
+answer "was this owner actually told", which the reminder row alone cannot.
 
 ## audit_events
 
