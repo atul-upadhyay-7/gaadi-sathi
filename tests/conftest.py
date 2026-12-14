@@ -23,6 +23,8 @@ def _database_url() -> str:
 
 # Must happen before the app package is imported: app.db builds the engine at import.
 os.environ["DATABASE_URL"] = _database_url()
+# The webhook is closed without a secret; tests sign with this one.
+os.environ.setdefault("WEBHOOK_SECRET", "test-secret")
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
@@ -30,7 +32,10 @@ from sqlalchemy import text  # noqa: E402
 from app.db import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
-TABLES = "owners, vehicles, compliance_documents, intake_drafts, audit_events, reminders"
+TABLES = (
+    "owners, vehicles, compliance_documents, intake_drafts, audit_events, reminders, "
+    "consents, webhook_events"
+)
 
 
 @pytest.fixture(scope="session", autouse=True)

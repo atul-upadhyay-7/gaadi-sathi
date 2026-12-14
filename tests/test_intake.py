@@ -17,6 +17,7 @@ def payload(reg="MH12AB1234", phone="9876543210", insurance_days=200, puc_days=2
                 {"doc_type": "insurance", "valid_until": str(date.today() + timedelta(days=insurance_days))},
                 {"doc_type": "puc", "valid_until": str(date.today() + timedelta(days=puc_days))},
             ],
+            "consent": {"reminders": True, "evidence": "said yes on the call", "language": "hi"},
         },
     }
 
