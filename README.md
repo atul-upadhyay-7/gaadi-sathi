@@ -113,9 +113,11 @@ app/
   routers/           health, intake, vehicles, reminders, webhooks
   static/index.html  the dashboard
 deploy/              systemd unit and a cron line for the scheduler
-scripts/             dev database, migrations, seed, run, scheduler, demos
+scripts/             dev database, migrations, seed, run, scheduler, demos,
+                     kipps_sync.py (the Kipps contact and stage bridge)
 tests/               pytest, run against a real Postgres
-docs/                data model, webhook contract, send path, WhatsApp wiring
+docs/                data model, webhook contract, send path, WhatsApp wiring,
+                     Kipps integration and the video script
 ```
 
 ## API
@@ -147,13 +149,51 @@ exercised rather than assumed. The webhook tests sign real bodies, and the worke
 tests run the real loop against a recording channel, so the signature path and
 the retry path are tested rather than bypassed.
 
+## How Gaadi Sathi uses Kipps.AI
+
+Gaadi Sathi keeps the record and decides what is due. Kipps.AI is where the owner
+lives: the contact, the tags a campaign filters on, the stage a human reads, and
+the agent that holds the conversation.
+
+- **The agent.** A Kipps chat agent called **Gaadi Sathi** carries the intake
+  conversation: registration number, insurance expiry, PUC expiry and consent,
+  one question at a time, in the owner's language, and no reminder without
+  consent.
+- **The contact.** Custom fields on a Kipps contact hold the record (Registration
+  Number, Insurance Expiry, PUC Expiry, Consent On File) plus a **Reminder Stage**
+  a human can read: `scheduled`, `reminder_30d_sent`, `reminder_7d_sent`,
+  `reminder_1d_sent`, `renewed`, `opted_out`.
+- **The tags.** `gaadi-sathi`, `insurance-due`, `puc-due`, `consent-granted`,
+  `renewal-handover`. A campaign audience is a tag filter, so the tag decides who
+  a follow-up reaches.
+- **The bridge.** `scripts/kipps_sync.py` reads this app's own queue
+  (`/api/reminders/stages`), works out the stage from how many days are left, and
+  upserts the Kipps contact with its fields, tags and stage. It sends nothing.
+- **The follow-up campaign.** A Kipps campaign with a built-in 7-day follow-up is
+  configured over the `gaadi-sathi` tag. It is created and not started, because
+  starting it sends WhatsApp messages.
+
+What is wired, what is not, the endpoint behind each step, and the one check that
+proves the WhatsApp leg is missing: `docs/kipps-integration.md`.
+
+```bash
+export KIPPS_API_KEY=...        # Developers > Generate API Key in the Kipps dashboard
+export GAADI_API=http://127.0.0.1:8000
+python3 scripts/kipps_sync.py --dry-run
+```
+
 ## Not built yet, on purpose
 
-- **No Kipps calls.** The 13 December access mail contains the API documentation
-  link and no API key, so nothing here depends on their API. The adapter seam is
-  described in `docs/wiring-whatsapp-and-kipps.md`.
-- **No WhatsApp transport.** The webhook is the door and `delivery.py` is the
-  exit; a WhatsApp bridge that speaks either is the next piece.
+- **No WhatsApp send.** Kipps will not create a WhatsApp agent without a connected
+  WhatsApp Business number, and that connection is not made: it is a paid plan
+  (999 credits a month after a free 30 days) and Meta takes 24 to 72 hours to
+  approve the display name. So nothing leaves Kipps as a WhatsApp message. The
+  Kipps side stops at the contact, the tags and the stage. Details and the exact
+  check are in `docs/kipps-integration.md`.
+- **No inbound webhook from Kipps.** Kipps' own signing rules and event names are
+  not in their spec, so the translation function described in
+  `docs/wiring-whatsapp-and-kipps.md` is still unwritten. Our own signed webhook
+  (`POST /api/webhooks/intake`) is live and tested.
 - **No delivery receipts.** The attempt keeps the provider's message id; nothing
   reads back whether it was opened.
 - **No per-owner quiet hours or rate limits.** One pass sends every nudge that is
