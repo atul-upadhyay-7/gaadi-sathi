@@ -169,9 +169,12 @@ the agent that holds the conversation.
 - **The bridge.** `scripts/kipps_sync.py` reads this app's own queue
   (`/api/reminders/stages`), works out the stage from how many days are left, and
   upserts the Kipps contact with its fields, tags and stage. It sends nothing.
-- **The follow-up campaign.** A Kipps campaign with a built-in 7-day follow-up is
-  configured over the `gaadi-sathi` tag. It is created and not started, because
-  starting it sends WhatsApp messages.
+- **The campaigns and their workflows.** Two campaigns over the `gaadi-sathi` tag,
+  each with a built-in follow-up (7 days and 24 hours) and a workflow: Contact
+  trigger, Lead Qualification, a Router on consent, and a Write Back to CRM step
+  that posts to our signed webhook. Kipps' own workflow check accepts both. They
+  are not started, and they show Setup Status "Incomplete" for one reason: there is
+  no WhatsApp agent to attach.
 
 What is wired, what is not, the endpoint behind each step, and the one check that
 proves the WhatsApp leg is missing: `docs/kipps-integration.md`.
