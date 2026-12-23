@@ -165,12 +165,14 @@ def upsert_contact(field_ids: dict[str, str], owner: dict, stage: str, due_tag: 
         "country_code": "+91",
         "source": "WHATSAPP",
         "tags": ["gaadi-sathi", due_tag] + (["consent-granted"] if owner.get("consent") else []),
+        # Keyed by field NAME, not by custom_<id>: the Kipps contact drawer reads
+        # names, so id-keyed values are stored and then shown as empty.
         "custom_fields": {
-            "custom_" + field_ids["Registration Number"]: owner["registration"],
-            "custom_" + field_ids["Insurance Expiry"]: owner.get("insurance_expiry"),
-            "custom_" + field_ids["PUC Expiry"]: owner.get("puc_expiry"),
-            "custom_" + field_ids["Reminder Stage"]: stage,
-            "custom_" + field_ids["Consent On File"]: bool(owner.get("consent")),
+            "Registration Number": owner["registration"],
+            "Insurance Expiry": owner.get("insurance_expiry"),
+            "PUC Expiry": owner.get("puc_expiry"),
+            "Reminder Stage": stage,
+            "Consent On File": bool(owner.get("consent")),
         },
     }
     if dry_run:
